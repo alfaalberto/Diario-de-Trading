@@ -25,6 +25,11 @@
     .pos { color:#10b981; } .neg { color:#ef4444; }
     .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; }
     .row-hover:hover { background: rgba(255,255,255,0.03); }
+    .chip { font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid rgba(255,255,255,0.12); color:#94a3b8; cursor:pointer; transition:all .12s; }
+    .chip.on { background:rgba(59,130,246,0.18); border-color:#3b82f6; color:#93c5fd; }
+    .side-btn { background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.10); color:#94a3b8; }
+    .side-btn.active-long { background:rgba(16,185,129,0.18); border-color:#10b981; color:#34d399; }
+    .side-btn.active-short { background:rgba(239,68,68,0.18); border-color:#ef4444; color:#f87171; }
     dialog::backdrop { background: rgba(2,6,23,0.7); backdrop-filter: blur(4px); }
     dialog { border: none; border-radius: 16px; padding: 0; }
 
@@ -48,6 +53,9 @@
     [data-theme="light"] .row-hover:hover { background:#f8fafc; }
     [data-theme="light"] .hover\:bg-white\/5:hover { background:#f1f5f9 !important; }
     [data-theme="light"] ::-webkit-scrollbar-thumb { background:#cbd5e1; }
+    [data-theme="light"] .chip { background:#fff; border-color:#cbd5e1; color:#64748b; }
+    [data-theme="light"] .chip.on { background:#dbeafe; border-color:#3b82f6; color:#1d4ed8; }
+    [data-theme="light"] .side-btn { background:#fff; border-color:#cbd5e1; color:#64748b; }
   </style>
 </head>
 <body class="text-slate-100 min-h-screen">
@@ -62,7 +70,7 @@
         <p class="text-xs text-slate-400">Sencillo. Enfocado. Para MES y más.</p>
       </div>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-wrap justify-end">
       <button id="btnHelp" class="btn glass px-3 py-2 rounded-lg text-sm hover:bg-white/5" title="Manual de usuario">? Ayuda</button>
       <button id="btnTheme" class="btn glass px-3 py-2 rounded-lg text-sm hover:bg-white/5" title="Cambiar tema">🌙</button>
       <button id="btnPlaybook" class="btn glass px-3 py-2 rounded-lg text-sm hover:bg-white/5">Playbook</button>
@@ -192,13 +200,17 @@
         <div>
           <label class="text-xs text-slate-400">Instrumento</label>
           <select id="fInst" required class="input w-full rounded-md px-2 py-2 mt-1"></select>
+          <div id="pvWrap" class="hidden mt-1">
+            <input id="fPointValue" type="number" step="any" min="0" value="1" placeholder="$ por punto" title="Valor en USD de 1 punto por contrato" class="input w-full rounded-md px-2 py-1.5 text-sm" />
+          </div>
         </div>
         <div>
           <label class="text-xs text-slate-400">Lado</label>
-          <select id="fSide" required class="input w-full rounded-md px-2 py-2 mt-1">
-            <option value="long">Long</option>
-            <option value="short">Short</option>
-          </select>
+          <div class="grid grid-cols-2 gap-1 mt-1">
+            <button type="button" id="sideLong" class="side-btn rounded-md px-2 py-2 text-sm font-semibold">▲ Long</button>
+            <button type="button" id="sideShort" class="side-btn rounded-md px-2 py-2 text-sm font-semibold">▼ Short</button>
+          </div>
+          <input type="hidden" id="fSide" value="long" />
         </div>
 
         <div>
@@ -233,22 +245,14 @@
           <div id="fChecklist" class="mt-2 hidden"></div>
         </div>
 
-        <div>
-          <label class="text-xs text-slate-400">Emoción</label>
-          <select id="fEmotion" class="input w-full rounded-md px-2 py-2 mt-1">
-            <option value="">—</option>
-            <option>Calmado</option><option>Confiado</option><option>Ansioso</option>
-            <option>FOMO</option><option>Frustrado</option><option>Eufórico</option>
-          </select>
+        <div class="col-span-2">
+          <label class="text-xs text-slate-400">Emoción <span class="text-slate-500">(clic)</span></label>
+          <div id="fEmotionChips" class="flex flex-wrap gap-1.5 mt-1"></div>
+          <input type="hidden" id="fEmotion" />
         </div>
-        <div class="col-span-3">
-          <label class="text-xs text-slate-400">Errores</label>
-          <select id="fMistakes" multiple size="1" class="input w-full rounded-md px-2 py-2 mt-1 h-[42px]">
-            <option>Sin plan</option><option>Sin SL</option><option>Movió SL</option>
-            <option>Sobreoperar</option><option>FOMO</option><option>Revenge trade</option>
-            <option>Tamaño excesivo</option><option>Salida temprana</option>
-          </select>
-          <p class="text-[11px] text-slate-500 mt-1">Mantén Ctrl/Cmd para seleccionar varios.</p>
+        <div class="col-span-2">
+          <label class="text-xs text-slate-400">Errores <span class="text-slate-500">(clic para marcar)</span></label>
+          <div id="fMistakeChips" class="flex flex-wrap gap-1.5 mt-1"></div>
         </div>
 
         <div class="col-span-4">
@@ -405,7 +409,7 @@ R:R mínimo 1:2"></textarea>
           <p><b>Comisión:</b> total en USD pagado por la operación (ida + vuelta). Se resta del P&amp;L.</p>
           <p><b>Setup:</b> tu estrategia (ej. ORB, Breakout). Si coincide con un setup del Playbook, verás su checklist.</p>
           <p><b>Emoción:</b> cómo te sentiste. Util para detectar patrones (FOMO, frustración…).</p>
-          <p><b>Errores:</b> selecciona uno o varios (Ctrl/Cmd+clic). Te ayuda a aprender.</p>
+          <p><b>Errores:</b> toca los chips para marcar/desmarcar. Te ayuda a aprender.</p>
           <p><b>Tags:</b> etiquetas libres (Enter o coma para añadir). Ej: <code>ny-open</code>, <code>post-news</code>.</p>
           <p><b>Notas:</b> contexto, qué harías distinto, lección.</p>
           <p><b>Captura:</b> sube imagen del gráfico o pega con <kbd>Ctrl</kbd>+<kbd>V</kbd>. Se comprime para no saturar el almacenamiento.</p>
@@ -484,7 +488,7 @@ R:R mínimo 1:2"></textarea>
         <summary class="cursor-pointer font-semibold">🏷️ Tags y errores</summary>
         <div class="text-sm text-slate-300 mt-2 space-y-2">
           <p><b>Tags:</b> categorías libres (contexto, sesión, evento). <i>Ej:</i> <code>ny-open</code>, <code>fomc</code>, <code>low-vol</code>. Filtra luego con la búsqueda.</p>
-          <p><b>Errores:</b> lista predefinida (Sin plan, Sin SL, Movió SL, FOMO…). Selecciona varios con Ctrl/Cmd+clic. Últil para encontrar tu error más caro.</p>
+          <p><b>Errores:</b> chips predefinidos (Sin plan, Sin SL, Movió SL, FOMO…). Clic para marcar. Útil para encontrar tu error más caro.</p>
         </div>
       </details>
 
@@ -520,7 +524,9 @@ R:R mínimo 1:2"></textarea>
           <li>En el campo <b>Tags</b>: <kbd>Enter</kbd> o <kbd>,</kbd> añade; <kbd>Backspace</kbd> en vacío borra el último.</li>
           <li>En el formulario: <kbd>Ctrl</kbd>+<kbd>V</kbd> pega una captura desde el portapapeles.</li>
           <li>Header: alterna tema con 🌙/☀️. Tu preferencia se recuerda.</li>
-          <li>Heatmap: pasa el cursor por una celda para ver el P&amp;L exacto del día.</li>
+          <li>Heatmap: pasa el cursor para ver el P&amp;L del día; <b>clic en un día</b> filtra la tabla a esa fecha.</li>
+          <li>Tecla <kbd>N</kbd>: abre Nueva operación.</li>
+          <li>Instrumento <b>CUSTOM</b>: aparece un campo para definir el $/punto de tu instrumento.</li>
         </ul>
       </details>
 

@@ -48,6 +48,13 @@ function savePlaybook() { localStorage.setItem(PLAYBOOK_KEY, JSON.stringify(play
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
 const fmtMoney = (n) => (n >= 0 ? '+' : '−') + '$' + Math.abs(n).toFixed(2);
+const localDayKey = (d) => {
+  const x = d instanceof Date ? d : new Date(d);
+  return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
+};
+const EMOTIONS = ['Calmado','Confiado','Ansioso','FOMO','Frustrado','Eufórico'];
+const MISTAKES = ['Sin plan','Sin SL','Movió SL','Sobreoperar','FOMO','Revenge trade','Tamaño excesivo','Salida temprana'];
+let currentMistakes = [];
 const fmtMoneyPlain = (n) => '$' + n.toFixed(2);
 const fmtPct = (n) => (n * 100).toFixed(1) + '%';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -254,7 +261,7 @@ function renderHeatmap(list) {
   for (const t of list) {
     const d = new Date(t.date);
     if (d.getFullYear() !== hmYear || d.getMonth() !== hmMonth) continue;
-    const key = d.toISOString().slice(0,10);
+    const key = localDayKey(d);
     byDay[key] = (byDay[key] || 0) + calcTrade(t).pnl;
   }
   const values = Object.values(byDay);
@@ -290,7 +297,7 @@ function renderHeatmap(list) {
     if (has) { monthTotal += pnl; daysTraded++; if (pnl > 0) daysWin++; }
     const bg = has ? colorFor(pnl) : 'rgba(255,255,255,0.02)';
     const txt = has ? (pnl >= 0 ? '+$' + pnl.toFixed(0) : '-$' + Math.abs(pnl).toFixed(0)) : '';
-    cells += `<div title="${key}${has ? ' · ' + (pnl>=0?'+':'') + '$' + pnl.toFixed(2) : ''}" class="rounded-md aspect-square flex flex-col items-center justify-center text-[10px] font-medium border border-white/5" style="background:${bg}">
+    cells += `<div data-day="${key}" title="${key}${has ? ' · ' + (pnl>=0?'+':'') + '$' + pnl.toFixed(2) + ' · clic para filtrar' : ''}" class="rounded-md aspect-square flex flex-col items-center justify-center text-[10px] font-medium border border-white/5 ${has ? 'cursor-pointer hover:ring-2 hover:ring-blue-500/60' : ''}" style="background:${bg}">
       <div class="text-[10px] text-slate-300/80 leading-none">${day}</div>
       <div class="leading-none mt-0.5 ${has ? (pnl>=0 ? 'text-white' : 'text-white') : 'text-transparent'}">${txt}</div>
     </div>`;
@@ -314,7 +321,7 @@ function computeStreaks(list) {
   // Agrupa por día y ordena ascendente
   const byDay = {};
   for (const t of list) {
-    const k = new Date(t.date).toISOString().slice(0,10);
+    const k = localDayKey(t.date);
     byDay[k] = (byDay[k] || 0) + calcTrade(t).pnl;
   }
   const days = Object.keys(byDay).sort().map(k => ({ k, pnl: byDay[k] }));
@@ -353,8 +360,8 @@ function renderGoalsBanner() {
   const hasGoals = goals && (goals.maxTrades || goals.maxLoss || goals.dailyTarget);
   if (!hasGoals) { banner.classList.add('hidden'); return; }
 
-  const todayKey = new Date().toISOString().slice(0,10);
-  const todayTrades = trades.filter(t => new Date(t.date).toISOString().slice(0,10) === todayKey);
+  const todayKey = localDayKey(new Date());
+  const todayTrades = trades.filter(t => localDayKey(t.date) === todayKey);
   const todayPnL = todayTrades.reduce((acc, t) => acc + calcTrade(t).pnl, 0);
   const count = todayTrades.length;
 
@@ -433,9 +440,12 @@ function openDialog(trade = null) {
   $('#fSetup').value = trade?.setup || '';
   $('#fEmotion').value = trade?.emotion || '';
   $('#fNotes').value = trade?.notes || '';
-  // mistakes
-  const sel = $('#fMistakes');
-  Array.from(sel.options).forEach(o => o.selected = (trade?.mistakes || []).includes(o.value));
+  $('#fPointValue').value = trade?.pointValue ?? 1;
+  togglePvWrap();
+  setSide(trade?.side || 'long');
+  currentMistakes = [...(trade?.mistakes || [])];
+  renderEmotionChips();
+  renderMistakeChips();
   // tags
   setTags(trade?.tags || []);
   // screenshot
@@ -546,6 +556,25 @@ function fileToCompressedDataUrl(file, maxW = 1600, quality = 0.82) {
 }
 function closeDialog() { $('#tradeDialog').close(); }
 
+// ---------- Chips de emoción y errores ------------------------------
+function renderEmotionChips() {
+  const cur = $('#fEmotion').value;
+  $('#fEmotionChips').innerHTML = EMOTIONS.map(e =>
+    `<button type="button" data-emo="${e}" class="chip ${cur === e ? 'on' : ''}">${e}</button>`).join('');
+}
+function renderMistakeChips() {
+  $('#fMistakeChips').innerHTML = MISTAKES.map(m =>
+    `<button type="button" data-mis="${m}" class="chip ${currentMistakes.includes(m) ? 'on' : ''}">${m}</button>`).join('');
+}
+function setSide(side) {
+  $('#fSide').value = side;
+  $('#sideLong').className = `side-btn rounded-md px-2 py-2 text-sm font-semibold ${side === 'long' ? 'active-long' : ''}`;
+  $('#sideShort').className = `side-btn rounded-md px-2 py-2 text-sm font-semibold ${side === 'short' ? 'active-short' : ''}`;
+}
+function togglePvWrap() {
+  $('#pvWrap').classList.toggle('hidden', $('#fInst').value !== 'CUSTOM');
+}
+
 // ---------- Preview en vivo del P&L ---------------------------------
 function updatePreview() {
   const draft = readForm();
@@ -572,7 +601,7 @@ function readForm() {
     const v = $(id).value;
     return v === '' ? null : parseFloat(v);
   };
-  const mistakes = Array.from($('#fMistakes').selectedOptions).map(o => o.value);
+  const mistakes = [...currentMistakes];
   return {
     id: $('#fId').value || uid(),
     date: $('#fDate').value || new Date().toISOString(),
@@ -584,6 +613,7 @@ function readForm() {
     stop: num('#fStop'),
     tp: num('#fTp'),
     fees: num('#fFees') || 0,
+    pointValue: $('#fInst').value === 'CUSTOM' ? (num('#fPointValue') || 1) : undefined,
     setup: $('#fSetup').value.trim(),
     emotion: $('#fEmotion').value,
     mistakes,
@@ -687,8 +717,26 @@ function bindEvents() {
   });
 
   // Live preview en cambios
-  ['#fInst','#fSide','#fQty','#fEntry','#fExit','#fStop','#fFees'].forEach(s =>
+  ['#fInst','#fQty','#fEntry','#fExit','#fStop','#fFees','#fPointValue'].forEach(s =>
     $(s).addEventListener('input', updatePreview));
+  $('#fInst').addEventListener('change', () => { togglePvWrap(); updatePreview(); });
+  $('#sideLong').addEventListener('click', () => { setSide('long'); updatePreview(); });
+  $('#sideShort').addEventListener('click', () => { setSide('short'); updatePreview(); });
+  // Chips emoción (un solo valor, toggle)
+  $('#fEmotionChips').addEventListener('click', (e) => {
+    const emo = e.target.getAttribute('data-emo');
+    if (!emo) return;
+    $('#fEmotion').value = ($('#fEmotion').value === emo) ? '' : emo;
+    renderEmotionChips();
+  });
+  // Chips errores (multi)
+  $('#fMistakeChips').addEventListener('click', (e) => {
+    const m = e.target.getAttribute('data-mis');
+    if (!m) return;
+    const i = currentMistakes.indexOf(m);
+    if (i >= 0) currentMistakes.splice(i, 1); else currentMistakes.push(m);
+    renderMistakeChips();
+  });
   // Setup -> checklist dinámica
   $('#fSetup').addEventListener('input', renderChecklistForSetup);
 
@@ -735,6 +783,27 @@ function bindEvents() {
   // Heatmap navegación
   $('#hmPrev').addEventListener('click', () => { hmMonth--; if (hmMonth < 0) { hmMonth = 11; hmYear--; } renderHeatmap(applyFilters()); });
   $('#hmNext').addEventListener('click', () => { hmMonth++; if (hmMonth > 11) { hmMonth = 0; hmYear++; } renderHeatmap(applyFilters()); });
+  // Clic en día del heatmap → filtra la tabla a ese día
+  $('#heatmap').addEventListener('click', (e) => {
+    const cell = e.target.closest('[data-day]');
+    if (!cell) return;
+    const day = cell.getAttribute('data-day');
+    if ($('#fDateFrom').value === day && $('#fDateTo').value === day) {
+      $('#fDateFrom').value = ''; $('#fDateTo').value = '';
+    } else {
+      $('#fDateFrom').value = day; $('#fDateTo').value = day;
+    }
+    renderAll();
+  });
+  // Atajo: N abre nueva operación
+  document.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() !== 'n') return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    openDialog();
+  });
 
   // Screenshot: subir archivo
   $('#fScreenshotFile').addEventListener('change', async (e) => {
